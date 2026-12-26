@@ -25,4 +25,7 @@ enum class Command {
     ScrollLeft,
     ScrollRight,
     ScrollPageDown,
+    Recent,
+    FullScreen,
+    ToggleDark,
 };

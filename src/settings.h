@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-// Preferencias guardadas entre sesiones: tamano de la ventana y ultima posicion de cada PDF.
+// Preferencias guardadas entre sesiones: ventana, modo oscuro y ultima posicion de cada PDF.
 // Se escriben en %APPDATA%\Pidufi\settings.txt (texto plano).
 class Settings {
 public:
@@ -28,15 +28,22 @@ public:
 
     bool docPos(const std::wstring& path, DocPos* out) const;
     void setDocPos(const std::wstring& path, const DocPos& pos);
+    // Rutas de los documentos usados, del mas reciente al mas antiguo.
+    std::vector<std::wstring> recent(size_t max) const;
+
+    bool dark() const { return m_dark; }
+    void setDark(bool on) { m_dark = on; }
 
 private:
     struct Entry {
-        std::wstring key;
+        std::wstring key;   // ruta en minusculas, para comparar
+        std::wstring path;  // ruta tal como se abrio
         DocPos pos;
     };
     static std::wstring keyFor(const std::wstring& path);
     static std::wstring filePath();
 
     Window m_window;
+    bool m_dark = false;
     std::vector<Entry> m_docs;  // el mas reciente primero
 };

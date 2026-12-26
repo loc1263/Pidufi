@@ -2,6 +2,7 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <shlwapi.h>
 #include <windowsx.h>
 #include <algorithm>
 #include <climits>
@@ -18,6 +19,9 @@ constexpr COLORREF kBgColor = RGB(70, 70, 74);
 constexpr int kLineStep = 60;     // pixeles por pulsacion de flecha
 constexpr float kFar = 1e6f;      // "hasta el principio / el final" de una pagina al seleccionar
 constexpr COLORREF kHitColor = RGB(255, 240, 0), kCurHitColor = RGB(255, 140, 0);
+constexpr COLORREF kDarkHitColor = RGB(105, 90, 0), kDarkCurHitColor = RGB(170, 80, 0);
+constexpr DWORD kRopOr = 0x00FA0089;  // destino OR pincel
+constexpr size_t kRecentItems = 10;
 
 // ctrl: 1 = requerida, 0 = no debe estar pulsada, -1 = indiferente.
 struct KeyBinding {
@@ -34,6 +38,9 @@ const KeyBinding kKeys[] = {
     {'G', 1, Command::GoToPage},
     {'C', 1, Command::Copy},
     {'A', 1, Command::SelectAll},
+    {'R', 1, Command::Recent},
+    {'D', 1, Command::ToggleDark},
+    {VK_F11, -1, Command::FullScreen},
     {'0', 1, Command::ZoomReset},
     {VK_NUMPAD0, 1, Command::ZoomReset},
     {'9', 1, Command::FitWidth},
@@ -158,7 +165,10 @@ HDC BackBuffer::acquire(HDC like, int w, int h) {
 
 MainWindow::MainWindow() : m_bgBrush(CreateSolidBrush(kBgColor)) {}
 
-MainWindow::~MainWindow() { DeleteObject(m_bgBrush); }
+MainWindow::~MainWindow() {
+    DeleteObject(m_bgBrush);
+    if (m_font) DeleteObject(m_font);
+}
 
 bool MainWindow::create(HINSTANCE inst, int show) {
     WNDCLASSW wc = {};
@@ -183,13 +193,9 @@ bool MainWindow::create(HINSTANCE inst, int show) {
                              0, 0, 0, 0, m_hwnd, nullptr, hi, nullptr);
     m_edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, m_hwnd,
                              nullptr, hi, nullptr);
-    const HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
-    SendMessageW(m_tree, WM_SETFONT, (WPARAM)font, FALSE);
-    SendMessageW(m_edit, WM_SETFONT, (WPARAM)font, FALSE);
     SetWindowLongPtrW(m_edit, GWLP_USERDATA, (LONG_PTR)this);
     m_editOldProc = (WNDPROC)SetWindowLongPtrW(m_edit, GWLP_WNDPROC, (LONG_PTR)editProc);
-    const RECT er = m_toolbar.searchEditRect();
-    MoveWindow(m_edit, er.left, er.top, er.right - er.left, er.bottom - er.top, FALSE);
+    applyDpi((int)GetDpiForWindow(m_hwnd));
     m_toolbar.setEnabled(Command::ToggleToc, false);  // hasta que haya un PDF con indice
 
     m_settings.load();
@@ -202,6 +208,11 @@ bool MainWindow::create(HINSTANCE inst, int show) {
         wp.showCmd = sw.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
         SetWindowPlacement(m_hwnd, &wp);
     } else {
+        MONITORINFO mi = {sizeof(mi)};
+        GetMonitorInfoW(MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST), &mi);
+        SetWindowPos(m_hwnd, nullptr, 0, 0, dp(900),
+                     std::min<int>(dp(1000), mi.rcWork.bottom - mi.rcWork.top),
+                     SWP_NOMOVE | SWP_NOZORDER);
         ShowWindow(m_hwnd, show);
     }
     return true;
@@ -227,6 +238,15 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             if (wp != SIZE_MINIMIZED) layout();
             return 0;
         case WM_NOTIFY: onNotify((NMHDR*)lp); return 0;
+        case WM_DPICHANGED: {
+            applyDpi(HIWORD(wp));
+            const RECT* r = (const RECT*)lp;
+            SetWindowPos(m_hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            layout();
+            refresh();
+            return 0;
+        }
         case WM_HSCROLL: onScrollBar(SB_HORZ, wp); return 0;
         case WM_VSCROLL: onScrollBar(SB_VERT, wp); return 0;
         case WM_MOUSEWHEEL: onMouseWheel(GET_WHEEL_DELTA_WPARAM(wp)); return 0;
@@ -243,7 +263,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(m_hwnd, &p);
-            const bool overPage = m_doc.isOpen() && p.y >= Toolbar::kHeight && p.x >= viewLeft();
+            const bool overPage = m_doc.isOpen() && p.y >= toolbarH() && p.x >= viewLeft();
             const bool overLink =
                 overPage && !m_dragging && linkAtClient(p.x, p.y).kind != PdfDocument::LinkTarget::None;
             SetCursor(LoadCursor(nullptr, overLink ? IDC_HAND : overPage ? IDC_IBEAM : IDC_ARROW));
@@ -305,6 +325,9 @@ void MainWindow::execute(Command cmd) {
                 }
             }
             break;
+        case Command::Recent: showRecent(); break;
+        case Command::FullScreen: toggleFullScreen(); break;
+        case Command::ToggleDark: toggleDark(); break;
         case Command::Search: toggleSearch(); break;
         case Command::ToggleToc: toggleToc(); break;
         case Command::SearchPrev: runSearch(true); break;
@@ -314,11 +337,11 @@ void MainWindow::execute(Command cmd) {
         case Command::FirstPage: goToPage(0); break;
         case Command::LastPage: goToPage(m_doc.pageCount() - 1); break;
         case Command::GoToPage: promptGoToPage(); break;
-        case Command::ScrollUp: m_vp.scrollBy(0, -kLineStep); refresh(); break;
-        case Command::ScrollDown: m_vp.scrollBy(0, kLineStep); refresh(); break;
-        case Command::ScrollLeft: m_vp.scrollBy(-kLineStep, 0); refresh(); break;
-        case Command::ScrollRight: m_vp.scrollBy(kLineStep, 0); refresh(); break;
-        case Command::ScrollPageDown: m_vp.scrollBy(0, m_vp.viewH() - 40); refresh(); break;
+        case Command::ScrollUp: m_vp.scrollBy(0, -dp(kLineStep)); refresh(); break;
+        case Command::ScrollDown: m_vp.scrollBy(0, dp(kLineStep)); refresh(); break;
+        case Command::ScrollLeft: m_vp.scrollBy(-dp(kLineStep), 0); refresh(); break;
+        case Command::ScrollRight: m_vp.scrollBy(dp(kLineStep), 0); refresh(); break;
+        case Command::ScrollPageDown: m_vp.scrollBy(0, m_vp.viewH() - dp(40)); refresh(); break;
         case Command::None: break;
     }
 }
@@ -331,6 +354,10 @@ void MainWindow::onKeyDown(WPARAM vk) {
     }
     if (vk == VK_ESCAPE && m_searchOpen) {
         toggleSearch();
+        return;
+    }
+    if (vk == VK_ESCAPE && m_fullScreen) {
+        toggleFullScreen();
         return;
     }
     for (const KeyBinding& k : kKeys) {
@@ -348,7 +375,7 @@ void MainWindow::onMouseWheel(int delta) {
     } else if (IsDown(VK_MENU)) {
         execute(delta > 0 ? Command::PrevPage : Command::NextPage);
     } else {
-        m_vp.scrollBy(0, -delta / 2);
+        m_vp.scrollBy(0, -dp(delta) / 2);
         refresh();
     }
 }
@@ -358,8 +385,8 @@ void MainWindow::onScrollBar(int bar, WPARAM wp) {
     GetScrollInfo(m_hwnd, bar, &si);
     int pos = si.nPos;
     switch (LOWORD(wp)) {
-        case SB_LINEUP: pos -= 40; break;
-        case SB_LINEDOWN: pos += 40; break;
+        case SB_LINEUP: pos -= dp(40); break;
+        case SB_LINEDOWN: pos += dp(40); break;
         case SB_PAGEUP: pos -= (int)si.nPage; break;
         case SB_PAGEDOWN: pos += (int)si.nPage; break;
         case SB_THUMBTRACK: pos = si.nTrackPos; break;
@@ -371,7 +398,7 @@ void MainWindow::onScrollBar(int bar, WPARAM wp) {
 
 void MainWindow::onMouseDown(int x, int y) {
     SetFocus(m_hwnd);  // saca el foco del cuadro de busqueda / indice para que funcionen los atajos
-    if (y < Toolbar::kHeight) {
+    if (y < toolbarH()) {
         execute(m_toolbar.hitTest(x, y));
     } else if (m_doc.isOpen()) {
         m_downX = x;
@@ -390,7 +417,7 @@ void MainWindow::onMouseMove(int x, int y) {
         updateSelection(clientToSel(x, y));
         return;
     }
-    if (m_toolbar.setHover(m_toolbar.hitTest(x, y))) {
+    if (m_toolbar.setHover(y < toolbarH() ? m_toolbar.hitTest(x, y) : Command::None)) {
         InvalidateRect(m_hwnd, nullptr, FALSE);
         TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, m_hwnd, 0};
         TrackMouseEvent(&t);
@@ -401,7 +428,7 @@ void MainWindow::onMouseUp(int x, int y) {
     if (!m_dragging) return;
     ReleaseCapture();
     // Un clic (sin arrastrar) sobre un enlace lo sigue.
-    if (abs(x - m_downX) <= 3 && abs(y - m_downY) <= 3 && y >= Toolbar::kHeight) followLink(x, y);
+    if (abs(x - m_downX) <= dp(3) && abs(y - m_downY) <= dp(3) && y >= toolbarH()) followLink(x, y);
 }
 
 // --- Documento y seleccion -------------------------------------------------------------------
@@ -447,6 +474,7 @@ void MainWindow::openFile(const std::wstring& rawPath) {
     fillToc();
     setTocVisible(false);  // el indice arranca desactivado en cada documento
     restoreDocPos();
+    saveDocPos();  // pasa al principio de los recientes
 }
 
 void MainWindow::saveDocPos() {
@@ -487,7 +515,8 @@ void MainWindow::restoreDocPos() {
 
 void MainWindow::saveWindow() {
     WINDOWPLACEMENT wp = {sizeof(wp)};
-    if (!GetWindowPlacement(m_hwnd, &wp)) return;
+    if (m_fullScreen) wp = m_windowed;
+    else if (!GetWindowPlacement(m_hwnd, &wp)) return;
     const RECT& r = wp.rcNormalPosition;
     m_settings.setWindow({r.left, r.top, r.right - r.left, r.bottom - r.top,
                           wp.showCmd == SW_SHOWMAXIMIZED, true});
@@ -525,7 +554,7 @@ void MainWindow::goToPage(int index) { jumpTo(index, 0); }
 void MainWindow::jumpTo(int index, float yPts) {
     if (!m_doc.isOpen()) return;
     index = std::clamp(index, 0, m_doc.pageCount() - 1);
-    m_vp.scrollTo(m_vp.scrollX(), m_vp.pageTop(index) + (int)(yPts * m_vp.scale()) - Viewport::kGap);
+    m_vp.scrollTo(m_vp.scrollX(), m_vp.pageTop(index) + (int)(yPts * m_vp.scale()) - m_vp.gap());
     refresh();
 }
 
@@ -541,7 +570,7 @@ void MainWindow::chooseFile() {
 }
 
 MainWindow::SelPoint MainWindow::clientToSel(int x, int y) const {
-    const int contentY = m_vp.scrollY() + (y - Toolbar::kHeight);
+    const int contentY = m_vp.scrollY() + (y - toolbarH());
     const int page = m_vp.pageAtY(contentY);
     const float s = m_vp.scale();
     return {page, {(x - viewLeft() - m_vp.pageX(page)) / s, (contentY - m_vp.pageTop(page)) / s}};
@@ -729,7 +758,13 @@ void MainWindow::toggleToc() {
 }
 
 void MainWindow::onNotify(NMHDR* nh) {
-    if (nh->hwndFrom != m_tree || nh->code != TVN_SELCHANGEDW) return;
+    if (nh->hwndFrom != m_tree) return;
+    if (nh->code == TVN_KEYDOWN) {
+        const WORD vk = ((const NMTVKEYDOWN*)nh)->wVKey;
+        if (vk == VK_F11 || (vk == VK_ESCAPE && m_fullScreen)) toggleFullScreen();
+        return;
+    }
+    if (nh->code != TVN_SELCHANGEDW) return;
     const NMTREEVIEWW* tv = (const NMTREEVIEWW*)nh;
     // Solo cuando el usuario elige un item (no al llenar el arbol por codigo).
     if (tv->action != TVC_BYMOUSE && tv->action != TVC_BYKEYBOARD) return;
@@ -748,6 +783,7 @@ void MainWindow::toggleSearch() {
         SetFocus(m_hwnd);
         clearSearch();
     }
+    if (m_fullScreen) layout();  // la barra aparece o desaparece
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
@@ -823,6 +859,10 @@ LRESULT CALLBACK MainWindow::editProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 self->toggleSearch();
                 return 0;
             }
+            if (wp == VK_F11) {
+                self->toggleFullScreen();
+                return 0;
+            }
             if (wp == 'A' && IsDown(VK_CONTROL)) {
                 SendMessageW(hwnd, EM_SETSEL, 0, -1);
                 return 0;
@@ -837,12 +877,90 @@ LRESULT CALLBACK MainWindow::editProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 // --- Pantalla --------------------------------------------------------------------------------
 
+void MainWindow::applyDpi(int dpi) {
+    m_dpi = dpi > 0 ? dpi : 96;
+    m_toolbar.setDpi(m_dpi);
+    m_vp.setDpi(m_dpi);
+    m_cache.clear();
+
+    const HFONT font = CreateFontW(-dp(12), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                   CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    SendMessageW(m_tree, WM_SETFONT, (WPARAM)font, TRUE);
+    SendMessageW(m_edit, WM_SETFONT, (WPARAM)font, TRUE);
+    TreeView_SetItemHeight(m_tree, -1);
+    if (m_font) DeleteObject(m_font);
+    m_font = font;
+
+    const RECT er = m_toolbar.searchEditRect();
+    MoveWindow(m_edit, er.left, er.top, er.right - er.left, er.bottom - er.top, TRUE);
+}
+
+void MainWindow::toggleFullScreen() {
+    const LONG_PTR style = GetWindowLongPtrW(m_hwnd, GWL_STYLE);
+    if (!m_fullScreen) {
+        MONITORINFO mi = {sizeof(mi)};
+        m_windowed.length = sizeof(m_windowed);
+        if (!GetWindowPlacement(m_hwnd, &m_windowed) ||
+            !GetMonitorInfoW(MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST), &mi))
+            return;
+        m_fullScreen = true;
+        SetWindowLongPtrW(m_hwnd, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
+        const RECT& r = mi.rcMonitor;
+        SetWindowPos(m_hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                     SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    } else {
+        m_fullScreen = false;
+        SetWindowLongPtrW(m_hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+        SetWindowPlacement(m_hwnd, &m_windowed);
+        SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    }
+    layout();
+    if (m_fit) execute(Command::FitWidth);
+    refresh();
+}
+
+void MainWindow::toggleDark() {
+    m_settings.setDark(!m_settings.dark());
+    InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void MainWindow::showRecent() {
+    std::vector<std::wstring> paths = m_settings.recent(kRecentItems + 1);
+    paths.erase(std::remove_if(paths.begin(), paths.end(),
+                               [&](const std::wstring& p) {
+                                   return _wcsicmp(p.c_str(), m_filePath.c_str()) == 0;
+                               }),
+                paths.end());
+    if (paths.size() > kRecentItems) paths.resize(kRecentItems);
+
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    for (size_t i = 0; i < paths.size(); i++) {
+        wchar_t shortPath[64];
+        if (!PathCompactPathExW(shortPath, paths[i].c_str(), 64, 0)) continue;
+        std::wstring label = shortPath;
+        for (size_t a = label.find(L'&'); a != std::wstring::npos; a = label.find(L'&', a + 2))
+            label.insert(a, 1, L'&');  // un '&' solo se lee como atajo
+        AppendMenuW(menu, MF_STRING, i + 1, label.c_str());
+    }
+    if (paths.empty()) AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Sin archivos recientes");
+
+    const RECT r = m_toolbar.buttonRect(Command::Recent);
+    POINT at = {r.left, toolbarH() ? r.bottom : 0};
+    ClientToScreen(m_hwnd, &at);
+    const int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, 0, m_hwnd, nullptr);
+    DestroyMenu(menu);
+    if (id > 0) openFile(paths[id - 1]);
+}
+
 // Reparte el area cliente: indice a la izquierda (si esta abierto) y la vista del documento.
 void MainWindow::layout() {
     RECT rc;
     GetClientRect(m_hwnd, &rc);
-    const int h = std::max(0, (int)rc.bottom - Toolbar::kHeight);
-    if (m_tree) MoveWindow(m_tree, 0, Toolbar::kHeight, kTocWidth, h, TRUE);
+    const int h = std::max(0, (int)rc.bottom - toolbarH());
+    if (m_tree) MoveWindow(m_tree, 0, toolbarH(), dp(kTocWidth), h, TRUE);
     m_vp.setView(std::max(0, (int)rc.right - viewLeft()), h);
     syncScrollbars();
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -908,13 +1026,14 @@ void MainWindow::onPaint() {
     HDC dc = BeginPaint(m_hwnd, &ps);
     RECT rc;
     GetClientRect(m_hwnd, &rc);
-    if (ps.rcPaint.top < Toolbar::kHeight) m_toolbar.draw(dc, rc.right, zoomPercent());
-    const int w = rc.right - viewLeft(), h = rc.bottom - Toolbar::kHeight;
-    if (w > 0 && h > 0 && ps.rcPaint.bottom > Toolbar::kHeight) {
+    const int top = toolbarH();
+    if (ps.rcPaint.top < top) m_toolbar.draw(dc, rc.right, zoomPercent());
+    const int w = rc.right - viewLeft(), h = rc.bottom - top;
+    if (w > 0 && h > 0 && ps.rcPaint.bottom > top) {
         ensureRendered();
         HDC mem = m_back.acquire(dc, w, h);
         paintView(mem, w, h);
-        BitBlt(dc, viewLeft(), Toolbar::kHeight, w, h, mem, 0, 0, SRCCOPY);
+        BitBlt(dc, viewLeft(), top, w, h, mem, 0, 0, SRCCOPY);
     }
     EndPaint(m_hwnd, &ps);
 }
@@ -927,15 +1046,19 @@ void MainWindow::paintView(HDC dc, int w, int h) {
         RECT r = view;
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(220, 220, 220));
+        HGDIOBJ oldFont = SelectObject(dc, m_font);
         DrawTextW(dc, L"Ctrl+O para abrir un PDF", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
         return;
     }
 
     int first, last;
     m_vp.visibleRange(&first, &last);
     const float s = m_vp.scale();
-    HBRUSH hitBrush = m_hits.empty() ? nullptr : CreateSolidBrush(kHitColor);
-    HBRUSH curBrush = m_hits.empty() ? nullptr : CreateSolidBrush(kCurHitColor);
+    const bool dark = m_settings.dark();
+    HBRUSH hitBrush = m_hits.empty() ? nullptr : CreateSolidBrush(dark ? kDarkHitColor : kHitColor);
+    HBRUSH curBrush =
+        m_hits.empty() ? nullptr : CreateSolidBrush(dark ? kDarkCurHitColor : kCurHitColor);
     for (int p = first; p <= last; p++) {
         const int px = m_vp.pageX(p), py = m_vp.pageY(p);
         const RECT pageInView = {px, py, px + m_vp.pageW(p), py + m_vp.pageH(p)};
@@ -969,8 +1092,11 @@ void MainWindow::paintView(HDC dc, int w, int h) {
             }
         }
 
-        // Coincidencias de la busqueda: se multiplica el color de fondo por el amarillo (el texto
-        // negro se conserva). La actual va en naranja.
+        if (dark) PatBlt(dc, visible.left, visible.top, visible.right - visible.left,
+                         visible.bottom - visible.top, DSTINVERT);
+
+        // Coincidencias de la busqueda: se tine el fondo conservando el color del texto. La actual
+        // va en naranja.
         auto hitsIt = m_hitsByPage.find(p);
         if (hitsIt != m_hitsByPage.end()) {
             for (int idx : hitsIt->second) {
@@ -978,7 +1104,8 @@ void MainWindow::paintView(HDC dc, int w, int h) {
                 const int x = px + (int)(r.x0 * s), y = py + (int)(r.y0 * s);
                 const int bw = (int)((r.x1 - r.x0) * s) + 1, bh = (int)((r.y1 - r.y0) * s) + 1;
                 HGDIOBJ old = SelectObject(dc, idx == m_hitIdx ? curBrush : hitBrush);
-                BitBlt(dc, x, y, bw, bh, dc, x, y, MERGECOPY);
+                if (dark) PatBlt(dc, x, y, bw, bh, kRopOr);
+                else BitBlt(dc, x, y, bw, bh, dc, x, y, MERGECOPY);
                 SelectObject(dc, old);
             }
         }

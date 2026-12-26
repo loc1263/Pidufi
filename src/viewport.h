@@ -9,14 +9,26 @@
 // Todas las paginas apiladas en una columna, con zoom y desplazamiento. Solo geometria, sin Win32
 // (salvo tipos basicos) ni MuPDF.
 // "Contenido" = la columna completa en pixeles; "vista" = la ventana sobre ella.
-// Pixeles a 96 dpi * zoom; los puntos son los del PDF (1/72").
+// El zoom es relativo al DPI de la pantalla; los puntos son los del PDF (1/72").
 class Viewport {
 public:
     static constexpr float kMinZoom = 0.1f, kMaxZoom = 8.0f, kStep = 1.15f;
-    static constexpr int kGap = 12;  // espacio entre paginas (y arriba / abajo), en pixeles
+    static constexpr int kGap = 12;  // espacio entre paginas (y arriba / abajo), a 96 dpi
 
     float zoom() const { return m_zoom; }
-    float scale() const { return m_zoom * 96.0f / 72.0f; }  // pixeles por punto
+    float scale() const { return m_zoom * m_dpi / 72.0f; }  // pixeles por punto
+    int gap() const { return kGap * m_dpi / 96; }
+
+    // Cambia el DPI conservando la posicion de lectura.
+    void setDpi(int dpi) {
+        if (dpi <= 0 || dpi == m_dpi) return;
+        const int page = pageAtY(m_y);
+        const float x = m_x / scale();
+        const float y = m_top.empty() ? 0 : (m_y - m_top[page]) / scale();
+        m_dpi = dpi;
+        recompute();
+        if (!m_top.empty()) scrollTo((int)(x * scale()), m_top[page] + (int)(y * scale()));
+    }
     int viewW() const { return m_viewW; }
     int viewH() const { return m_viewH; }
     int scrollX() const { return m_x; }
@@ -74,7 +86,7 @@ public:
         const float w = m_pages[currentPage()].w;
         if (w <= 0) return false;
         // El 0.25 evita que el redondeo del ancho de pagina supere el de la vista (barra sobrante).
-        const bool changed = zoomAt((m_viewW - 0.25f) / (w * 96.0f / 72.0f), 0);
+        const bool changed = zoomAt((m_viewW - 0.25f) / (w * m_dpi / 72.0f), 0);
         scrollTo(0, m_y);
         return changed;
     }
@@ -110,12 +122,12 @@ private:
         m_pw.resize(n);
         m_ph.resize(n);
         m_top.resize(n);
-        int y = kGap;
+        int y = gap();
         for (size_t i = 0; i < n; i++) {
             m_pw[i] = (int)std::lround(m_pages[i].w * s);
             m_ph[i] = (int)std::lround(m_pages[i].h * s);
             m_top[i] = y;
-            y += m_ph[i] + kGap;
+            y += m_ph[i] + gap();
         }
         m_contentW = (int)std::lround(m_maxW * s);
         m_contentH = n ? y : 0;
@@ -128,6 +140,7 @@ private:
     }
 
     float m_zoom = 1.0f;
+    int m_dpi = 96;
     float m_maxW = 0;
     std::vector<PageSize> m_pages;  // en puntos
     std::vector<int> m_pw, m_ph, m_top;  // en pixeles

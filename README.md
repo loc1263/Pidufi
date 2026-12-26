@@ -1,6 +1,6 @@
 # Pidufi
 
-Lector de PDF simple y liviano para Windows, escrito en C++17 con Win32 y [MuPDF](https://mupdf.com/). Sin dependencias en tiempo de ejecucion salvo una DLL.
+Lector de PDF simple y liviano para Windows, escrito en C++17 con Win32 y [MuPDF](https://mupdf.com/). Sin dependencias en tiempo de ejecucion salvo tres DLL incluidas.
 
 Hecho para abrir un PDF y leerlo, sin interrupciones: no muestra publicidad, ventanas emergentes, avisos de registro ni pantallas adicionales.
 
@@ -11,6 +11,9 @@ Hecho para abrir un PDF y leerlo, sin interrupciones: no muestra publicidad, ven
 - Abrir PDF desde el boton, con `Ctrl+O`, arrastrando el archivo a la ventana o desde la linea de comandos (`pidufi.exe archivo.pdf`).
 - Todas las paginas se ven seguidas en una columna (desplazamiento continuo), con el numero de pagina actual en el titulo.
 - Zoom del 10% al 800% y ajuste al ancho de la hoja.
+- Archivos recientes (boton junto a Abrir o `Ctrl+R`).
+- Pantalla completa (`F11`, se sale con `F11` o `Esc`) y modo oscuro (`Ctrl+D`), que invierte los colores de las paginas.
+- Nitido en pantallas escaladas, tambien al mover la ventana entre monitores con distinta escala.
 - Busqueda de texto (`Ctrl+F`) e indice del documento (`Ctrl+T`), cuando el PDF lo trae.
 - Enlaces del PDF: los internos (indice, referencias) saltan a su destino y los de web o correo se abren con el programa predeterminado.
 - PDF protegidos con contrasena: la pide al abrir.
@@ -24,6 +27,9 @@ Hecho para abrir un PDF y leerlo, sin interrupciones: no muestra publicidad, ven
 | Accion | Teclas |
 |---|---|
 | Abrir archivo | `Ctrl+O` |
+| Archivos recientes | `Ctrl+R` |
+| Pantalla completa | `F11` (`Esc` para salir) |
+| Modo oscuro | `Ctrl+D` |
 | Imprimir | `Ctrl+P` |
 | Acercar / alejar | `+` / `-`, o `Ctrl` + rueda |
 | Zoom 100% | `Ctrl+0` |
@@ -60,7 +66,7 @@ Ejecuta:
 build.bat
 ```
 
-Genera `pidufi.exe`, que necesita `libopenjp2-7.dll` en la misma carpeta (el script la copia). Los scripts buscan MSYS2 solos (`msys.bat`): usan la variable `MSYS` si ya esta definida, luego `C:` a `F:` en `\msys64\ucrt64`, y por ultimo el `g++` del `PATH`. Si lo tienes en otro lugar, define antes la ruta: `set MSYS=X:\ruta\msys64\ucrt64`.
+Genera `pidufi.exe`, que necesita `libopenjp2-7.dll`, `libwinpthread-1.dll` y `libgcc_s_seh-1.dll` en la misma carpeta (el script las copia). Los scripts buscan MSYS2 solos (`msys.bat`): usan la variable `MSYS` si ya esta definida, luego `C:` a `F:` en `\msys64\ucrt64`, y por ultimo el `g++` del `PATH`. Si lo tienes en otro lugar, define antes la ruta: `set MSYS=X:\ruta\msys64\ucrt64`.
 
 ## Instalador
 
@@ -72,7 +78,7 @@ Compila Pidufi y genera `Pidufi-Setup-<version>.exe` con [NSIS](https://nsis.sou
 
 - Instala por usuario en `%LOCALAPPDATA%\Programs\Pidufi` (no requiere administrador).
 - Crea accesos directos en el Menu Inicio y el Escritorio, y una entrada en "Aplicaciones instaladas".
-- Registra Pidufi en "Abrir con" para `.pdf`, sin cambiar la aplicacion predeterminada.
+- Registra Pidufi en "Abrir con" y en "Aplicaciones predeterminadas" para `.pdf`, sin cambiar la aplicacion predeterminada.
 - Instalacion silenciosa: `Pidufi-Setup-<version>.exe /S`.
 
 Para cambiar la version, edita `VERSION` en `version.bat`; el instalador y el zip portable la toman de ahi.

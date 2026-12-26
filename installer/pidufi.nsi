@@ -6,7 +6,11 @@ Unicode true
 !endif
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 
+!define PROGID "Pidufi.pdf"
+!define CAPS_KEY "Software\${APP}\Capabilities"
+
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 Name "${APP}"
 OutFile "..\Pidufi-Setup-${VERSION}.exe"
@@ -28,6 +32,8 @@ Section "Instalar"
     SetOutPath "$INSTDIR"
     File "..\pidufi.exe"
     File "..\libopenjp2-7.dll"
+    File "..\libwinpthread-1.dll"
+    File "..\libgcc_s_seh-1.dll"
     File "..\LICENSE"
     WriteUninstaller "$INSTDIR\Desinstalar.exe"
 
@@ -40,6 +46,17 @@ Section "Instalar"
     WriteRegStr HKCU "Software\Classes\Applications\pidufi.exe\shell\open\command" "" '"$INSTDIR\pidufi.exe" "%1"'
     WriteRegStr HKCU "Software\Classes\Applications\pidufi.exe\SupportedTypes" ".pdf" ""
     WriteRegStr HKCU "Software\Classes\Applications\pidufi.exe" "FriendlyAppName" "${APP}"
+
+    ; Aparece en Configuracion > Aplicaciones predeterminadas; la eleccion la hace el usuario.
+    WriteRegStr HKCU "Software\Classes\${PROGID}" "" "Documento PDF"
+    WriteRegStr HKCU "Software\Classes\${PROGID}\DefaultIcon" "" "$INSTDIR\pidufi.exe,0"
+    WriteRegStr HKCU "Software\Classes\${PROGID}\shell\open\command" "" '"$INSTDIR\pidufi.exe" "%1"'
+    WriteRegStr HKCU "Software\Classes\.pdf\OpenWithProgids" "${PROGID}" ""
+    WriteRegStr HKCU "${CAPS_KEY}" "ApplicationName" "${APP}"
+    WriteRegStr HKCU "${CAPS_KEY}" "ApplicationDescription" "Lector de PDF simple"
+    WriteRegStr HKCU "${CAPS_KEY}\FileAssociations" ".pdf" "${PROGID}"
+    WriteRegStr HKCU "Software\RegisteredApplications" "${APP}" "${CAPS_KEY}"
+    ${RefreshShellIcons}
 
     WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
@@ -55,6 +72,8 @@ SectionEnd
 Section "Uninstall"
     Delete "$INSTDIR\pidufi.exe"
     Delete "$INSTDIR\libopenjp2-7.dll"
+    Delete "$INSTDIR\libwinpthread-1.dll"
+    Delete "$INSTDIR\libgcc_s_seh-1.dll"
     Delete "$INSTDIR\LICENSE"
     Delete "$INSTDIR\Desinstalar.exe"
     RMDir "$INSTDIR"
@@ -65,6 +84,10 @@ Section "Uninstall"
     Delete "$DESKTOP\${APP}.lnk"
 
     DeleteRegKey HKCU "Software\Classes\Applications\pidufi.exe"
+    DeleteRegKey HKCU "Software\Classes\${PROGID}"
+    DeleteRegValue HKCU "Software\Classes\.pdf\OpenWithProgids" "${PROGID}"
+    DeleteRegValue HKCU "Software\RegisteredApplications" "${APP}"
+    ${RefreshShellIcons}
     DeleteRegKey HKCU "Software\${APP}"
     DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd

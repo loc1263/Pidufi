@@ -1,6 +1,8 @@
 # Resultados de compilacion
 pidufi.exe
 libopenjp2-7.dll
+libwinpthread-1.dll
+libgcc_s_seh-1.dll
 Pidufi-Setup-*.exe
 Pidufi-Portable-*.zip
 dist/

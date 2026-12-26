@@ -1,6 +1,7 @@
 @echo off
 setlocal
 rem Compila Pidufi con MinGW (MSYS2 UCRT64) + MuPDF. msys.bat busca MSYS2 (ver ese archivo si esta en otra ruta).
+cd /d "%~dp0"
 call "%~dp0msys.bat"
 if errorlevel 1 exit /b 1
 set PATH=%MSYS%\bin;%PATH%
@@ -21,5 +22,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-copy /y "%MSYS%\bin\libopenjp2-7.dll" . >nul
+rem DLL que necesita el ejecutable (las empaquetan el instalador y el portable).
+for %%F in (libopenjp2-7 libwinpthread-1 libgcc_s_seh-1) do copy /y "%MSYS%\bin\%%F.dll" . >nul
 echo Listo: pidufi.exe

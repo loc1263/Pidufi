@@ -78,6 +78,7 @@ struct Button {
 
 constexpr Button kButtons[Toolbar::kButtonCount] = {
     {Command::Open, IconOpen, 0},
+    {Command::Recent, IconDown, 0},
     {Command::Print, IconPrint, 0},
     {Command::ZoomOut, IconZoomOut, 10},
     {Command::ZoomIn, IconZoomIn, 0},
@@ -99,7 +100,10 @@ Toolbar::Toolbar()
       m_hoverBrush(CreateSolidBrush(kHover)),
       m_activeBrush(CreateSolidBrush(RGB(0, 95, 150))),
       m_pen(CreatePen(PS_SOLID, 2, kFg)),
-      m_dimPen(CreatePen(PS_SOLID, 2, RGB(110, 110, 112))) {
+      m_dimPen(CreatePen(PS_SOLID, 2, RGB(110, 110, 112))),
+      m_font(CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                         DEFAULT_PITCH, L"Segoe UI")) {
     int x = kMargin;
     const int y = (kHeight - kBtnH) / 2;
     for (int i = 0; i < kButtonCount; i++) {
@@ -119,6 +123,12 @@ Toolbar::~Toolbar() {
     DeleteObject(m_activeBrush);
     DeleteObject(m_pen);
     DeleteObject(m_dimPen);
+    DeleteObject(m_font);
+}
+
+RECT Toolbar::buttonRect(Command c) const {
+    const int i = indexOf(c);
+    return i >= 0 ? scaled(m_rects[i]) : RECT{};
 }
 
 int Toolbar::indexOf(Command c) const {
@@ -130,7 +140,7 @@ int Toolbar::indexOf(Command c) const {
 bool Toolbar::visible(int i) const { return m_searchOpen || !IsSearchOnly(kButtons[i].cmd); }
 
 Command Toolbar::hitTest(int x, int y) const {
-    const POINT p = {x, y};
+    const POINT p = {MulDiv(x, 96, m_dpi), MulDiv(y, 96, m_dpi)};
     for (int i = 0; i < kButtonCount; i++)
         if (visible(i) && !m_disabled[i] && PtInRect(&m_rects[i], p)) return kButtons[i].cmd;
     return Command::None;
@@ -158,11 +168,17 @@ void Toolbar::setSearchOpen(bool open) {
 }
 
 void Toolbar::draw(HDC dc, int width, int zoomPercent) const {
-    const RECT bar = {0, 0, width, kHeight};
+    const int saved = SaveDC(dc);
+    SetMapMode(dc, MM_ANISOTROPIC);
+    SetWindowExtEx(dc, 96, 96, nullptr);
+    SetViewportExtEx(dc, m_dpi, m_dpi, nullptr);
+
+    const RECT bar = {0, 0, MulDiv(width, 96, m_dpi) + 1, kHeight};
     FillRect(dc, &bar, m_bgBrush);
 
-    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    HGDIOBJ oldPen = SelectObject(dc, m_pen);
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    SelectObject(dc, m_pen);
+    SelectObject(dc, m_font);
     for (int i = 0; i < kButtonCount; i++) {
         if (!visible(i)) continue;
         const RECT& r = m_rects[i];
@@ -171,8 +187,6 @@ void Toolbar::draw(HDC dc, int width, int zoomPercent) const {
         SelectObject(dc, m_disabled[i] ? m_dimPen : m_pen);
         kButtons[i].icon(dc, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
     }
-    SelectObject(dc, oldBrush);
-    SelectObject(dc, oldPen);
 
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(220, 220, 220));
@@ -187,4 +201,5 @@ void Toolbar::draw(HDC dc, int width, int zoomPercent) const {
         RECT tr = {nextRight + 10, 0, nextRight + 150, kHeight};
         DrawTextW(dc, m_searchInfo.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     }
+    RestoreDC(dc, saved);
 }

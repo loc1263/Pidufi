@@ -87,7 +87,14 @@ private:
     static LRESULT CALLBACK editProc(HWND, UINT, WPARAM, LPARAM);
 
     // Pantalla
-    int viewLeft() const { return m_tocVisible ? kTocWidth : 0; }  // x de la vista en la ventana
+    int dp(int v) const { return MulDiv(v, m_dpi, 96); }  // medida a 96 dpi -> pixeles
+    int viewLeft() const { return m_tocVisible ? dp(kTocWidth) : 0; }  // x de la vista
+    // En pantalla completa la barra solo aparece mientras se busca.
+    int toolbarH() const { return m_fullScreen && !m_searchOpen ? 0 : m_toolbar.height(); }
+    void applyDpi(int dpi);
+    void toggleFullScreen();
+    void toggleDark();
+    void showRecent();
     void layout();  // reparte el area cliente entre indice y vista
     void refresh();  // titulo, barras de desplazamiento y repintado
     void syncScrollbars();
@@ -116,7 +123,12 @@ private:
     std::unordered_map<int, std::vector<RectF>> m_selCache;  // rectangulos por pagina
     bool m_hasSel = false, m_dragging = false;
 
-    static constexpr int kTocWidth = 280;
+    int m_dpi = 96;
+    HFONT m_font = nullptr;
+    bool m_fullScreen = false;
+    WINDOWPLACEMENT m_windowed = {};  // posicion previa a la pantalla completa
+
+    static constexpr int kTocWidth = 280;  // a 96 dpi
     HWND m_tree = nullptr;  // indice (TreeView); oculto por defecto
     bool m_tocVisible = false;
 
