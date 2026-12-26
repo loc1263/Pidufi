@@ -22,6 +22,11 @@ constexpr COLORREF kHitColor = RGB(255, 240, 0), kCurHitColor = RGB(255, 140, 0)
 constexpr COLORREF kDarkHitColor = RGB(105, 90, 0), kDarkCurHitColor = RGB(170, 80, 0);
 constexpr DWORD kRopOr = 0x00FA0089;  // destino OR pincel
 constexpr size_t kRecentItems = 10;
+#define STR2(x) L## #x
+#define STR(x) STR2(x)
+const wchar_t* const kAboutText =
+    L"Pidufi " STR(PIDUFI_VERSION) L"\nLector de PDF simple para Windows.\n\n"
+    L"Autor: Luis Oyanader C\nUsa MuPDF. Licencia AGPL-3.0.\nhttps://github.com/loc1263/Pidufi";
 
 // ctrl: 1 = requerida, 0 = no debe estar pulsada, -1 = indiferente.
 struct KeyBinding {
@@ -41,6 +46,7 @@ const KeyBinding kKeys[] = {
     {'R', 1, Command::Recent},
     {'D', 1, Command::ToggleDark},
     {VK_F11, -1, Command::FullScreen},
+    {VK_F1, -1, Command::About},
     {'0', 1, Command::ZoomReset},
     {VK_NUMPAD0, 1, Command::ZoomReset},
     {'9', 1, Command::FitWidth},
@@ -199,6 +205,7 @@ bool MainWindow::create(HINSTANCE inst, int show) {
     m_toolbar.setEnabled(Command::ToggleToc, false);  // hasta que haya un PDF con indice
 
     m_settings.load();
+    m_toolbar.setActive(Command::ToggleDark, m_settings.dark());
     const Settings::Window& sw = m_settings.window();
     const RECT saved = {sw.x, sw.y, sw.x + sw.w, sw.y + sw.h};
     if (sw.valid && MonitorFromRect(&saved, MONITOR_DEFAULTTONULL)) {
@@ -328,6 +335,7 @@ void MainWindow::execute(Command cmd) {
         case Command::Recent: showRecent(); break;
         case Command::FullScreen: toggleFullScreen(); break;
         case Command::ToggleDark: toggleDark(); break;
+        case Command::About: showAbout(); break;
         case Command::Search: toggleSearch(); break;
         case Command::ToggleToc: toggleToc(); break;
         case Command::SearchPrev: runSearch(true); break;
@@ -923,7 +931,12 @@ void MainWindow::toggleFullScreen() {
 
 void MainWindow::toggleDark() {
     m_settings.setDark(!m_settings.dark());
+    m_toolbar.setActive(Command::ToggleDark, m_settings.dark());
     InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
+void MainWindow::showAbout() {
+    MessageBoxW(m_hwnd, kAboutText, L"Acerca de Pidufi", MB_ICONINFORMATION);
 }
 
 void MainWindow::showRecent() {

@@ -12,7 +12,7 @@ Hecho para abrir un PDF y leerlo, sin interrupciones: no muestra publicidad, ven
 - Todas las paginas se ven seguidas en una columna (desplazamiento continuo), con el numero de pagina actual en el titulo.
 - Zoom del 10% al 800% y ajuste al ancho de la hoja.
 - Archivos recientes (boton junto a Abrir o `Ctrl+R`).
-- Pantalla completa (`F11`, se sale con `F11` o `Esc`) y modo oscuro (`Ctrl+D`), que invierte los colores de las paginas.
+- Pantalla completa (boton o `F11`, se sale con `F11` o `Esc`) y modo oscuro (boton o `Ctrl+D`), que invierte los colores de las paginas.
 - Nitido en pantallas escaladas, tambien al mover la ventana entre monitores con distinta escala.
 - Busqueda de texto (`Ctrl+F`) e indice del documento (`Ctrl+T`), cuando el PDF lo trae.
 - Enlaces del PDF: los internos (indice, referencias) saltan a su destino y los de web o correo se abren con el programa predeterminado.
@@ -30,6 +30,7 @@ Hecho para abrir un PDF y leerlo, sin interrupciones: no muestra publicidad, ven
 | Archivos recientes | `Ctrl+R` |
 | Pantalla completa | `F11` (`Esc` para salir) |
 | Modo oscuro | `Ctrl+D` |
+| Acerca de (version) | `F1` |
 | Imprimir | `Ctrl+P` |
 | Acercar / alejar | `+` / `-`, o `Ctrl` + rueda |
 | Zoom 100% | `Ctrl+0` |

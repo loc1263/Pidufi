@@ -58,6 +58,30 @@ void IconToc(HDC dc, int cx, int cy) {  // tres entradas con vineta
     }
 }
 
+void IconFullScreen(HDC dc, int cx, int cy) {  // cuatro esquinas
+    for (int sx = -1; sx <= 1; sx += 2) {
+        for (int sy = -1; sy <= 1; sy += 2) {
+            const int x = cx + sx * 9, y = cy + sy * 8;
+            Line(dc, x, y, x - sx * 5, y);
+            Line(dc, x, y, x, y - sy * 5);
+        }
+    }
+}
+
+void IconDark(HDC dc, int cx, int cy) {  // circulo con la mitad derecha rellena
+    Ellipse(dc, cx - 9, cy - 9, cx + 10, cy + 10);
+    HGDIOBJ old = SelectObject(dc, GetStockObject(DC_BRUSH));
+    SetDCBrushColor(dc, kFg);
+    Chord(dc, cx - 9, cy - 9, cx + 10, cy + 10, cx, cy + 10, cx, cy - 9);
+    SelectObject(dc, old);
+}
+
+void IconAbout(HDC dc, int cx, int cy) {  // "i" en un circulo
+    Ellipse(dc, cx - 9, cy - 9, cx + 10, cy + 10);
+    Line(dc, cx, cy - 5, cx, cy - 4);
+    Line(dc, cx, cy - 1, cx, cy + 6);
+}
+
 void IconUp(HDC dc, int cx, int cy) {
     Line(dc, cx - 6, cy + 3, cx, cy - 3);
     Line(dc, cx, cy - 3, cx + 6, cy + 3);
@@ -85,6 +109,9 @@ constexpr Button kButtons[Toolbar::kButtonCount] = {
     {Command::FitWidth, IconFitWidth, 0},
     {Command::Search, IconSearch, 10},
     {Command::ToggleToc, IconToc, 0},
+    {Command::FullScreen, IconFullScreen, 10},
+    {Command::ToggleDark, IconDark, 0},
+    {Command::About, IconAbout, 0},
     // Los dos siguientes solo se ven con la busqueda abierta; van tras el porcentaje y el cuadro.
     {Command::SearchPrev, IconUp, kZoomTextW + kEditW + 6 - kGap},
     {Command::SearchNext, IconDown, 0},
@@ -190,10 +217,10 @@ void Toolbar::draw(HDC dc, int width, int zoomPercent) const {
 
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(220, 220, 220));
-    const int tocRight = m_rects[indexOf(Command::ToggleToc)].right;
+    const int lastRight = m_rects[indexOf(Command::About)].right;
     if (zoomPercent > 0) {
         const std::wstring text = std::to_wstring(zoomPercent) + L"%";
-        RECT tr = {tocRight + 12, 0, tocRight + kZoomTextW, kHeight};
+        RECT tr = {lastRight + 12, 0, lastRight + kZoomTextW, kHeight};
         DrawTextW(dc, text.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     }
     if (m_searchOpen && !m_searchInfo.empty()) {

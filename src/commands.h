@@ -28,4 +28,5 @@ enum class Command {
     Recent,
     FullScreen,
     ToggleDark,
+    About,
 };

@@ -95,6 +95,7 @@ private:
     void toggleFullScreen();
     void toggleDark();
     void showRecent();
+    void showAbout();
     void layout();  // reparte el area cliente entre indice y vista
     void refresh();  // titulo, barras de desplazamiento y repintado
     void syncScrollbars();
